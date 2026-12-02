@@ -47,7 +47,7 @@ const idToken = (claims) => {
 };
 const now = Math.floor(Date.now() / 1000);
 
-test("a first sign-in registers Nuru; a later one reuses the issued id and names the account", () => {
+test("a first sign-in registers Nuru; no host id unless asked; a later one reuses the issued id and names the account", () => {
   const base = { hostId: "urn:uuid:h", redirectUri: "http://127.0.0.1:1455/auth/callback", state: "s", nonce: "n", challenge: "c" };
   const first = new URL(gpt.authorizeUrl(base));
   assert.equal(first.origin + first.pathname, "https://auth.openai.com/api/accounts/authorize");
@@ -57,10 +57,12 @@ test("a first sign-in registers Nuru; a later one reuses the issued id and names
   assert.equal(first.searchParams.get("resource"), "https://api.openai.com/v1");
   assert.equal(first.searchParams.get("code_challenge_method"), "S256");
   assert.equal(first.searchParams.get("id_token_hint"), null);
-  const later = new URL(gpt.authorizeUrl({ ...base, clientId: "oaiapp_1", idTokenHint: "old", loginHint: "a@b.c" }));
+  assert.equal(first.searchParams.get("ext_agent_host_id"), null);
+  assert.equal(new URL(gpt.authorizeUrl({ ...base, sendHostId: true })).searchParams.get("ext_agent_host_id"), "urn:uuid:h");
+  const later = new URL(gpt.authorizeUrl({ ...base, clientId: "oaiapp_1", loginHint: "a@b.c" }));
   assert.equal(later.searchParams.get("client_id"), "oaiapp_1");
   assert.equal(later.searchParams.get("agent_name_hint"), null);
-  assert.equal(later.searchParams.get("id_token_hint"), "old");
+  assert.equal(later.searchParams.get("id_token_hint"), null);
   assert.equal(later.searchParams.get("login_hint"), "a@b.c");
 });
 
@@ -193,4 +195,30 @@ test("the writer never moves to another billing route after the plan says stop",
   let tries = 0;
   await assert.rejects(writeWithFallback([], {}, { chatImpl: async () => { tries++; throw stop; } }), (e) => e === stop);
   assert.equal(tries, 1);
+});
+
+test("a refused code is retried once with the issued id, never a second registration", async () => {
+  let nonce, exchanges = 0, opened = [];
+  fake((u, body) => {
+    if (u.pathname === "/.well-known/openid-configuration") return json({ jwks_uri: "https://auth.openai.com/.well-known/jwks.json" });
+    if (u.pathname === "/.well-known/jwks.json") return json({ keys: [jwk] });
+    if (u.pathname === "/api/accounts/oauth/token") {
+      if (++exchanges === 1) return json({ error: "invalid_grant" }, 400);
+      return json({ access_token: "at", refresh_token: "rt", expires_in: 3600, scope: gpt.SCOPES,
+        id_token: idToken({ iss: "https://auth.openai.com", aud: "oaiapp_new", sub: "u", iat: now, exp: now + 600, nonce }) });
+    }
+    return json({}, 404);
+  });
+  const open = (url) => {
+    const q = new URL(url).searchParams;
+    nonce = q.get("nonce"); opened.push(q.get("client_id"));
+    const back = new URL(q.get("redirect_uri"));
+    back.search = new URLSearchParams({ code: `c${opened.length}`, state: q.get("state"), ...(opened.length === 1 ? { client_id: "oaiapp_new" } : {}) }).toString();
+    setTimeout(() => realFetch(back), 20);
+    return true;
+  };
+  await gpt.signIn({ open, log: () => {} });
+  assert.deepEqual(opened, ["dynamic_agent_client", "oaiapp_new"]);
+  assert.equal(gpt.loadStore().account.clientId, "oaiapp_new");
+  assert.equal(gpt.loadStore().pendingClientId, undefined);
 });
