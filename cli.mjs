@@ -52,7 +52,7 @@ if (onPlan) {
   const { useChatGPTPlan } = await import("./lib/tf.mjs");
   useChatGPTPlan(true);
   const { USAGE_URL } = await import("./lib/chatgpt.mjs");
-  console.log(`Using ChatGPT plan for Nuru's model calls. Manage usage: ${USAGE_URL}\nThe plan sheet and the data are still bought from your Nuru wallet.\n`);
+  console.log(`Using ChatGPT plan for Nuru's model calls. Manage usage: ${USAGE_URL}\nThe plan sheet and the data are still bought, from ${viaSippar ? "your Sippar sign-in" : "your Nuru wallet"}.\n`);
 }
 
 let wallet;
@@ -86,6 +86,12 @@ writeFileSync(file, JSON.stringify(run, null, 2));
 console.log("\n" + run.brief.title + "\n" + run.brief.summary);
 for (const p of run.brief.points) console.log(`- ${p.text} [${p.evidence.join(", ")}]`);
 if (viaSippar) {
+  // Sippar pays from the source named first and, when that one cannot, from another of the person's sources: say which.
+  for (const st of run.steps) {
+    if (!st.payment?.priceUsd) continue;
+    const by = st.payment.source || (String(st.payment.tx).startsWith("pass:") ? "pass" : "a Sippar source");
+    console.log(`paid $${st.payment.priceUsd} for ${st.tool} from your ${by}`);
+  }
   const { runSippar } = await import("./lib/sippar-pay.mjs");
   const after = await runSippar(["budget"]);
   console.log("\nWhat is left after this brief:\n" + (after.json?.content || []).filter((p) => p.type === "text").map((p) => p.text).join("\n"));

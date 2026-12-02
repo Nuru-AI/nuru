@@ -7,9 +7,14 @@ import { paidPost, paidPostAsync, paymentOf } from "../lib/pay.mjs";
 
 const text = (v) => ({ type: "text", text: typeof v === "string" ? v : JSON.stringify(v) });
 const quote = (price) => ({ content: [text({ success: true, data: { product: { id: "p", priceUSD: 0.001 }, quote: { priceUSD: price, input: {} } } })], isError: false });
+// The shape a live buy answered on 2026-12-02 (a $0.003 Google search paid from an Unlock card): the door's own wrapper
+// around the sell door's body, and the product's result again in structuredContent.
 const delivered = (result, { tx = "0xabc", price = 0.003, source = "card" } = {}) => ({
-  content: [text({ success: true, data: { result, paymentTx: tx, amountUSD: price } }), text("Paid from your Unlock card.")],
-  structuredContent: { state: "delivered", product: { id: "p", priceUSD: price }, paymentTx: tx, rail: source, result },
+  content: [
+    text({ success: true, data: { productId: "p", priceUSD: price, result: { success: true, data: { product: "p", paid: true, rail: "base-x402", paymentTx: tx, amountUSD: price, result }, timestamp: "t" } } }),
+    text("Paid $0.003 from the person's Unlock card."),
+  ],
+  structuredContent: { state: "delivered", product: { id: "p", priceUSD: price }, paymentTx: tx, rail: "base-x402", paymentSource: source, result },
 });
 const products = { content: [text({ success: true, data: { products: [{ id: "sippar-web-search" }, { id: "workflow-planner" }] } })] };
 
@@ -31,6 +36,7 @@ test("a delivered buy reads as a sell door's own answer, with what paid it", () 
   const r = asPaidPost(delivered({ organic: [{ title: "a" }] }));
   assert.equal(r.ok, true);
   assert.deepEqual(r.data.data.result, { organic: [{ title: "a" }] });
+  assert.equal(r.data.data.product, "p");
   assert.deepEqual(paymentOf(r), { priceUsd: 0.003, tx: "0xabc", payTo: undefined, source: "card" });
 });
 
