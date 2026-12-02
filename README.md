@@ -85,6 +85,27 @@ Or from the command line:
 node cli.mjs "How are publishers getting paid when AI agents read their articles?" "a publisher"
 ```
 
+### On your own ChatGPT plan (command line)
+
+If you have ChatGPT Plus or Pro, Nuru's model calls (planning, reading each source, writing the brief) can run
+on your own plan instead of Nemotron. You need no model key. The plan sheet and the data are still bought
+from your Nuru wallet. This uses OpenAI's Sign in with ChatGPT for open-source apps that run on your own computer.
+It is for the command line only; the hosted page never uses it.
+
+```bash
+node cli.mjs --chatgpt-login                 # Continue with ChatGPT in your browser
+node cli.mjs --chatgpt "your question"       # a brief on your plan
+node cli.mjs --chatgpt-models                # the models your account can use
+node cli.mjs --chatgpt-logout
+```
+
+Eligible usage in Nuru uses your ChatGPT plan. On Plus, the five-hour limit is shared with every other app
+that uses your plan. Manage usage at https://chatgpt.com/settings/usage. When the plan says stop (a usage limit,
+or an account that cannot use it), the brief stops; Nuru never moves to another paid route on its own.
+`CHATGPT_MODEL` picks the model for planning and writing and `CHATGPT_WORKER_MODEL` for reading. By default
+both are the first model your account lists. The sign-in is kept in `~/.config/nuru/chatgpt.json`, readable by
+you only.
+
 Tests: `npm test` (the plan check, the free sources against recorded answers, and the page's daily limits; no key, nothing bought).
 
 Settings: `MAX_SPEND_USD` (per-run ceiling, default 0.50), `PLANNER` (`catalog`, the default, or
