@@ -1,10 +1,15 @@
 // node cli.mjs "question" ["who the brief is for"]
 // node cli.mjs --chatgpt "question" ["who the brief is for"]   Nuru's model calls on your own ChatGPT plan
 // node cli.mjs --chatgpt-login | --chatgpt-logout | --chatgpt-models
+// node cli.mjs --sippar [--sippar-from card|pass|budget|<id>] "question"   the data paid from your Sippar sign-in
 import { mkdirSync, writeFileSync } from "fs";
 
 const args = process.argv.slice(2);
 const flag = (f) => { const i = args.indexOf(f); if (i >= 0) args.splice(i, 1); return i >= 0; };
+// --sippar-from takes a value: the Sippar source that pays (default: your Unlock card).
+const fromAt = args.indexOf("--sippar-from");
+const sipparFrom = fromAt >= 0 ? args.splice(fromAt, 2)[1] : null;
+const viaSippar = flag("--sippar") || !!sipparFrom;
 const login = flag("--chatgpt-login"), logout = flag("--chatgpt-logout"), models = flag("--chatgpt-models"), onPlan = flag("--chatgpt");
 
 if (login || logout || models || onPlan) {
@@ -50,7 +55,20 @@ if (onPlan) {
   console.log(`Using ChatGPT plan for Nuru's model calls. Manage usage: ${USAGE_URL}\nThe plan sheet and the data are still bought from your Nuru wallet.\n`);
 }
 
-const wallet = loadWallet();
+let wallet;
+if (viaSippar) {
+  const { sipparWallet, runSippar } = await import("./lib/sippar-pay.mjs");
+  const { loadCatalog } = await import("./lib/catalog.mjs");
+  try {
+    // Which product a sell address belongs to, from Sippar's own catalog.
+    const all = await loadCatalog({ filter: () => true, free: [] });
+    const byUrl = new Map(all.products.filter((p) => p.url).map((p) => [p.url, p.id]));
+    wallet = await sipparWallet({ from: sipparFrom || "card", idFor: (url) => byUrl.get(url) || String(url).split("/").pop() });
+  } catch (e) { console.error(e?.message || e); process.exit(1); }
+  const budget = await runSippar(["budget"]);
+  const left = (budget.json?.content || []).filter((p) => p.type === "text").map((p) => p.text).join("\n");
+  console.log(`Paying for data from your Sippar sign-in (${wallet.from}). What is left before this brief:\n${left || "(not read)"}\n`);
+} else wallet = loadWallet();
 let run;
 try {
   run = await research({
@@ -67,4 +85,9 @@ const file = `runs/${run.startedAt.replace(/[:.]/g, "-")}.json`;
 writeFileSync(file, JSON.stringify(run, null, 2));
 console.log("\n" + run.brief.title + "\n" + run.brief.summary);
 for (const p of run.brief.points) console.log(`- ${p.text} [${p.evidence.join(", ")}]`);
+if (viaSippar) {
+  const { runSippar } = await import("./lib/sippar-pay.mjs");
+  const after = await runSippar(["budget"]);
+  console.log("\nWhat is left after this brief:\n" + (after.json?.content || []).filter((p) => p.type === "text").map((p) => p.text).join("\n"));
+}
 console.log("\nledger", JSON.stringify(run.ledger), `\n${onPlan ? "models" : "nemotron"}`, JSON.stringify(run.modelUsage), "\nsaved", file);
