@@ -85,7 +85,7 @@ Or from the command line:
 node cli.mjs "How are publishers getting paid when AI agents read their articles?" "a publisher"
 ```
 
-### On your own ChatGPT plan (command line, not yet tried against OpenAI)
+### On your own ChatGPT plan (command line)
 
 If you have ChatGPT Plus or Pro, Nuru's model calls (planning, reading each source, writing the brief) can run
 on your own plan instead of Nemotron. You need no model key. The plan sheet and the data are still bought
