@@ -106,6 +106,25 @@ or an account that cannot use it), the brief stops; Nuru never moves to another 
 both are the first model your account lists. The sign-in is kept in `~/.config/nuru/chatgpt.json`, readable by
 you only.
 
+### Paying from your Sippar sign-in (command line)
+
+Instead of a wallet key on your computer, the data can be paid from your own Sippar sources: an Unlock card,
+a pass or a budget. Nuru runs Sippar's `sippar` command for this, so you sign in to Sippar once and Nuru never
+holds a key. Each purchase is priced first and bought at that exact price, with its own purchase key, so a
+retry never pays twice. The source you name pays first; when it cannot (it does not open that product, or it
+is empty), Sippar pays from another of your sources, and Nuru prints which source paid each step.
+
+```bash
+sippar login                                         # once: sign in to Sippar with a code
+node cli.mjs --sippar "your question"                # pays from your Unlock card
+node cli.mjs --sippar-from pass "your question"      # or a pass, a budget, or an id from `sippar sources`
+node cli.mjs --chatgpt --sippar "your question"      # models on your ChatGPT plan, data from your card
+```
+
+Nuru prints what is left on your sources before and after the brief. Only what Sippar's door sells is
+planned over. `SIPPAR_BIN` points at the command when it is not on your PATH. Command line only; the hosted page keeps
+its own wallet.
+
 Tests: `npm test` (the plan check, the free sources against recorded answers, and the page's daily limits; no key, nothing bought).
 
 Settings: `MAX_SPEND_USD` (per-run ceiling, default 0.50), `PLANNER` (`catalog`, the default, or
