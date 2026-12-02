@@ -4,7 +4,7 @@ import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "fs";
 import { itemsOf } from "../lib/planner.mjs";
-import { docsFrom, pageTitle, hostOf, runCatalogPlan, evidenceLine } from "../lib/agent.mjs";
+import { docsFrom, pageTitle, hostOf, runCatalogPlan, evidenceLine, namesSamePage } from "../lib/agent.mjs";
 import { loadCatalog } from "../lib/catalog.mjs";
 
 const fx = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
@@ -88,9 +88,13 @@ test("a page read from a search result, with no heading of its own, takes that r
   assert.ok(read.every((d) => d.title !== product.name && d.publisher === "stripe.com"));
 });
 
-test("a page with its own heading keeps it over the search result's title", async () => {
-  const read = await readGoogle(xpay);
-  assert.ok(read.length > 0 && read.every((d) => d.title === "How Publishers Are Making AI Agents Pay for Content"));
+test("a page whose heading names the same page as its search result keeps its own, fuller heading", async () => {
+  const first = google.response.results[0].title.replace(/\s*[|-][^|-]*$/, "").replace(/\s*\.\.\.$/, "");
+  const heading = `${first}: the full guide`;
+  const page = { ...xpay, content: { ...xpay.content, outputs: { markdown: `# ${heading}\n\nAgents pay per request with a signed header, and the seller is told when payment is done.` } } };
+  const [d] = await readGoogle(page);
+  assert.equal(d.title, heading);
+  assert.equal(d.titleFrom, "heading");
 });
 
 // #9190: the site is the publisher only when the link is the item's own page.
@@ -110,4 +114,32 @@ test("a link that leads elsewhere (a hotel's map) leaves the product as publishe
   const job = { job_title: "Payments engineer", employer_name: "Acme", employer_website: "https://acme.com", job_publisher: "LinkedIn", job_apply_link: "https://www.linkedin.com/jobs/1", job_location: "Remote, anywhere in Europe" };
   const [j] = docsFrom({ id: "sippar-job-search", name: "Job Search" }, [job], { response: { data: { jobs: [job] } } }, 1);
   assert.equal(j.publisher, "LinkedIn");
+});
+
+// The 15 pages read on the demo page on 2026-12-02 (run 2026-12-02T15-39-45-262Z): four first headings named a section.
+const READ_2026_12_02 = [
+  ["Introducing pay per crawl: Enabling content owners to charge AI crawlers for access", "Introducing pay per crawl: Enabling content owners to charge AI ...", true],
+  ["Why there is no rate card to copy", "What should publishers charge AI crawlers per crawl? - blankspace", false],
+  ["A new approach to content control and monetization", "Why Cloudflare's Pay-Per-Crawl Alone Won't Stop AI Agents", false],
+  ["AI content scraping and publisher compensation", "AI content scraping and publisher compensation - LinkedIn", true],
+  ["x402", "x402", true],
+  ["Powering AI commerce with the new Agent Payments Protocol (AP2)", "Announcing Agent Payments Protocol (AP2) | Google Cloud Blog", true],
+  ["Introduction", "AI Agents That Pay for Themselves: How the x402 Protocol Works | Nodit", false],
+  ["Agentic payments protocols compared: Which is best for your AI agents? (MPP, ACP, AP2, x402)", "Which is best for your AI agents? (MPP, ACP, AP2, x402) - Crossmint", true],
+  ["Agent Payments Protocol (AP2)", "AP2 - Agent Payments Protocol Documentation", true],
+  ["Linux Foundation Announces Operational Launch of x402 Foundation", "Linux Foundation Announces Operational Launch of x402 ...", true],
+  ["Definition", "x402 - AI Search & GEO Glossary - Promptwatch", false],
+];
+
+test("a heading that shares few words with the search result's title names a section, not the page", () => {
+  for (const [heading, found, same] of READ_2026_12_02) assert.equal(namesSamePage(heading, found), same, heading);
+  assert.equal(namesSamePage("", "anything"), false);
+});
+
+test("a page whose first heading is a section takes the title of the search result that led to it", async () => {
+  const page = { ...xpay, content: { ...xpay.content, outputs: { markdown: "# Introduction\n\nAgents pay per request with a signed header, and the seller is told when payment is done." } } };
+  const read = await readGoogle(page);
+  const want = google.response.results.slice(0, 3).map((r) => r.title);
+  assert.deepEqual(read.map((d) => d.title), want);
+  assert.ok(read.every((d) => d.titleFrom === "search result"));
 });
