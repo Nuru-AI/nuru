@@ -4,7 +4,7 @@ import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "fs";
 import { itemsOf } from "../lib/planner.mjs";
-import { docsFrom, pageTitle, hostOf, runCatalogPlan } from "../lib/agent.mjs";
+import { docsFrom, pageTitle, hostOf, runCatalogPlan, evidenceLine } from "../lib/agent.mjs";
 import { loadCatalog } from "../lib/catalog.mjs";
 
 const fx = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
@@ -50,6 +50,9 @@ test("a search result that names itself keeps its own title, and is never titled
     if (own.has(d.url)) assert.ok(d.title === own.get(d.url) && d.titleFrom === undefined, d.title);
     else assert.ok(d.titleFrom === "heading" || d.titleFrom === "address", `${d.url}: ${d.title}`);
     assert.notEqual(d.title, p.name);
+    // #9190: a linked result is published by its page's site, and still says the search found it.
+    assert.equal(d.publisher, hostOf(d.url));
+    assert.equal(d.via, p.name);
   }
   assert.ok(docs.some((d) => own.has(d.url)));
 });
@@ -88,4 +91,23 @@ test("a page read from a search result, with no heading of its own, takes that r
 test("a page with its own heading keeps it over the search result's title", async () => {
   const read = await readGoogle(xpay);
   assert.ok(read.length > 0 && read.every((d) => d.title === "How Publishers Are Making AI Agents Pay for Content"));
+});
+
+// #9190: the site is the publisher only when the link is the item's own page.
+test("a medium.com result found by Tavily is published by medium.com, and its evidence line says Tavily found it", () => {
+  const tavily = fx("paid/web-search.json");
+  const p = catalog.byId["tavily-web-search"];
+  const d = docsFrom(p, itemsOf(p.id, tavily), tavily, 1).find((x) => /medium\.com/.test(x.url || ""));
+  assert.equal(d.publisher, "medium.com");
+  const line = evidenceLine({ id: "C1", publisher: d.publisher, via: d.via, url: d.url, claim: "c", quote: "q" }, d);
+  assert.match(line, /^C1 \(medium\.com; page: ".+" https:\/\/(www\.)?medium\.com\/\S+, found by Web Search \(Tavily\)\)/);
+});
+
+test("a link that leads elsewhere (a hotel's map) leaves the product as publisher; a job names its own job board", () => {
+  const hotel = { name: "Hotel Sippar", full_address: "1 Main Street, Lisbon, Portugal", place_link: "https://www.google.com/maps/place/x", rating: 4.5 };
+  const [h] = docsFrom({ id: "sippar-hotel-search", name: "Hotel Search" }, [hotel], { response: { data: [hotel] } }, 1);
+  assert.equal(h.publisher, "Hotel Search");
+  const job = { job_title: "Payments engineer", employer_name: "Acme", employer_website: "https://acme.com", job_publisher: "LinkedIn", job_apply_link: "https://www.linkedin.com/jobs/1", job_location: "Remote, anywhere in Europe" };
+  const [j] = docsFrom({ id: "sippar-job-search", name: "Job Search" }, [job], { response: { data: { jobs: [job] } } }, 1);
+  assert.equal(j.publisher, "LinkedIn");
 });
